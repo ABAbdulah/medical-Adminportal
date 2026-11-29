@@ -1,6 +1,7 @@
-# AMC Compass — Clinical Review Portal
+# AMC Compass — Admin & Clinical Review Portal
 
-The portal doctors use to build the question bank. It is a standalone React SPA
+The one place for everything that is not the student app: doctors build the
+question bank here, and admins run the platform here. It is a standalone React SPA
 that talks to the existing AMC Compass FastAPI backend; it is deliberately a
 separate app from the student site so it can be deployed, restricted and handed
 to reviewers on its own.
@@ -14,6 +15,17 @@ Doctors can:
 - **Configure** the portal at runtime (admins only) — models, batch sizes, review rules, quality thresholds, import limits.
 
 Nothing reaches students until the configured number of doctors approve it.
+
+Admins additionally get the **Administration** section (it used to live inside
+the student app and was moved here; the student app now has no admin UI):
+
+- **Platform analytics** — users, subscriptions, cohort performance, per-user CSV export.
+- **Users** — search accounts and change a plan.
+- **Question bank** — the questions students see: search by QID/topic/text, filter,
+  publish drafts, edit, delete.
+- **Recalls** — upload exam recall PDFs and approve the extracted topics.
+- **Content** — motivation quotes and wellbeing articles.
+- **Doctors** — grant, create, disable and restore doctor access.
 
 ## Running it
 
@@ -41,7 +53,9 @@ is granted by an admin through `POST /api/admin/clinicians`, which creates the
 account if the email is new. Students signing in are refused with a message
 explaining why — their token is never stored.
 
-Admins additionally get write access to Settings.
+Admins additionally get write access to Settings and the Administration pages.
+Those routes are wrapped in `AdminOnly` (a doctor who types the URL lands on the
+overview); the API's `get_current_admin` is what actually enforces it.
 
 ## How it is put together
 
@@ -53,17 +67,20 @@ src/
     api.ts            fetch wrapper, bearer token, error flattening
     auth.tsx          sign-in, session restore, clinician check
     theme.tsx         light/dark, remembered per browser
-    types.ts          mirrors the API responses, plus the label maps
+    types.ts          mirrors the clinician API responses, plus the label maps
+    admin-types.ts    mirrors the /api/admin responses
   components/
-    Layout.tsx        header, navigation, theme and sign-out
+    Layout.tsx        header, grouped sidebar (tab strip on phones), AdminOnly
+    BankQuestionForm  editor for questions already in the bank (admin)
     QuestionForm.tsx  the question editor — shared by Write and Review
     DepartmentPicker  department → sub-department
     ui.tsx            buttons, fields, cards, badges, modal, check lists
   pages/              Login, Overview, Write, Import, Generate,
                       RequestDetail, ReviewQueue, ReviewOne, Settings
+    admin/            Dashboard, Users, Questions, Recalls, Content, Doctors
 ```
 
-Every page reads from `/api/clinician/*`. The Settings page renders itself from
+The authoring pages read from `/api/clinician/*`; the `admin/` pages from `/api/admin/*`. The Settings page renders itself from
 the schema the server returns, so a new setting added to
 `backend/services/portal_settings.py` appears here with no frontend change.
 
