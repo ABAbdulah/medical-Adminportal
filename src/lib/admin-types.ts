@@ -50,6 +50,31 @@ export interface AIConversationSummary {
   message_count: number;
 }
 
+export interface AIUsageRow {
+  user_id: number;
+  email: string;
+  full_name: string | null;
+  subscription_status: string;
+  spent_usd: number;
+  requests: number;
+  /** USD per feature (tutor, topic; old rows may also hold tags and verify). */
+  by_feature: Record<string, number>;
+  percent_of_cap: number;
+  at_cap: boolean;
+  last_used_at: string | null;
+}
+
+/** GET /api/admin/ai-usage: one calendar month (UTC), biggest spender first. */
+export interface AdminAIUsagePage {
+  month: string;
+  limit_usd: number;
+  totals: { users: number; spent_usd: number; capped_users: number };
+  items: AIUsageRow[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
 export interface AdminAIConversationPage {
   items: AIConversationSummary[];
   page: number;

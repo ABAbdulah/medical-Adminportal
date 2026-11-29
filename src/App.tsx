@@ -17,6 +17,7 @@ import { AdminRecalls } from "./pages/admin/Recalls";
 import { AdminContent } from "./pages/admin/Content";
 import { AdminDoctors } from "./pages/admin/Doctors";
 import { AdminAIConversations } from "./pages/admin/AIConversations";
+import { AdminAIUsage } from "./pages/admin/AIUsage";
 
 export function App() {
   const { user, ready } = useAuth();
@@ -42,6 +43,7 @@ export function App() {
         <Route path="admin" element={<AdminOnly><AdminDashboard /></AdminOnly>} />
         <Route path="admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
         <Route path="admin/ai-conversations" element={<AdminOnly><AdminAIConversations /></AdminOnly>} />
+        <Route path="admin/ai-usage" element={<AdminOnly><AdminAIUsage /></AdminOnly>} />
         <Route path="admin/plans" element={<AdminOnly><AdminPlans /></AdminOnly>} />
         <Route path="admin/questions" element={<AdminOnly><AdminQuestions /></AdminOnly>} />
         <Route path="admin/recalls" element={<AdminOnly><AdminRecalls /></AdminOnly>} />
