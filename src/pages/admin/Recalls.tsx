@@ -8,6 +8,23 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, In
 
 /** Mirrors the backend's 15 MB recall-PDF cap so an oversized file fails here, not after the upload. */
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
+/** The backend caps the topic list at 500 items and the field at 200 KB. */
+const MAX_TOPICS = 500;
+const MAX_TOPICS_BYTES = 200_000;
+
+/** Topics extracted offline: a JSON list of { topic, subtopic?, subject_area?, frequency_mentioned? }. */
+function topicsError(text: string): string | null {
+  let items: unknown;
+  try {
+    items = JSON.parse(text);
+  } catch {
+    return "The topics file is not valid JSON.";
+  }
+  if (!Array.isArray(items) || items.length === 0) return "The topics file must be a non-empty JSON list.";
+  if (items.length > MAX_TOPICS) return `At most ${MAX_TOPICS} topics per document.`;
+  const bad = items.some((t) => !t || typeof t.topic !== "string" || !t.topic.trim() || t.topic.length > 255);
+  return bad ? "Every topic needs a non-empty \"topic\" text of at most 255 characters." : null;
+}
 
 interface UploadResult {
   id: number;
@@ -28,7 +45,7 @@ function RecallTopics({ docId }: { docId: number }) {
   });
   if (topics.isLoading) return <Spinner label="Loading topics…" />;
   if (topics.error) return <Alert>{(topics.error as Error).message}</Alert>;
-  if (!topics.data?.length) return <p className="text-sm text-muted">No topics extracted for this document.</p>;
+  if (!topics.data?.length) return <p className="text-sm text-muted">No topics for this document.</p>;
   return (
     <ul className="space-y-1.5">
       {topics.data.map((t) => (
@@ -49,6 +66,9 @@ function RecallTopics({ docId }: { docId: number }) {
 export function AdminRecalls() {
   const queryClient = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
+  const topicsInput = useRef<HTMLInputElement>(null);
+  const [topicsText, setTopicsText] = useState<string | null>(null);
+  const [topicsName, setTopicsName] = useState("");
   const [examMonth, setExamMonth] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -63,15 +83,19 @@ export function AdminRecalls() {
   });
 
   const upload = useMutation({
-    mutationFn: ({ month, pdf }: { month: string; pdf: File }) => {
+    mutationFn: ({ month, pdf, topics }: { month: string; pdf: File; topics: string }) => {
       const form = new FormData();
       form.append("exam_month", month);
+      form.append("topics", topics);
       form.append("file", pdf);
       return api.upload<UploadResult>("/api/admin/recalls/upload", form);
     },
     onSuccess: () => {
       setFile(null);
+      setTopicsText(null);
+      setTopicsName("");
       if (fileInput.current) fileInput.current.value = "";
+      if (topicsInput.current) topicsInput.current.value = "";
     },
     // the document may exist with status=failed even when the call errors
     onSettled: () => {
@@ -100,10 +124,25 @@ export function AdminRecalls() {
     setFile(f);
   }
 
+  async function pickTopics(f: File | null | undefined) {
+    setPickError(null);
+    upload.reset();
+    setTopicsText(null);
+    setTopicsName("");
+    if (!f) return;
+    if (f.size > MAX_TOPICS_BYTES) return setPickError("The topics file is larger than 200 KB.");
+    const text = await f.text();
+    const err = topicsError(text);
+    if (err) return setPickError(err);
+    setTopicsText(text);
+    setTopicsName(f.name);
+  }
+
   function submit() {
     if (!file) return setPickError("Choose a PDF first.");
+    if (topicsText === null) return setPickError("Choose the topics JSON file first.");
     if (!/^\d{4}-\d{2}$/.test(examMonth)) return setPickError("Pick the exam month.");
-    upload.mutate({ month: examMonth, pdf: file });
+    upload.mutate({ month: examMonth, pdf: file, topics: topicsText });
   }
 
   function toggle(id: number) {
@@ -115,13 +154,13 @@ export function AdminRecalls() {
       <div>
         <h1 className="text-lg font-semibold">Recall documents</h1>
         <p className="text-sm text-muted">
-          Upload exam recall PDFs. AI extracts the recurring topics for the students' recall analytics.
+          Upload exam recall PDFs with the topics extracted from them offline, for the students' recall analytics.
         </p>
       </div>
 
       <Card>
         <CardHeader title="Upload a recall PDF"
-          description="Text is extracted and the AI identifies recurring exam topics — large files can take a minute." />
+          description="Add the PDF and a JSON file of its recurring exam topics. No AI is used." />
         <CardBody className="space-y-3">
           <div
             role="button"
@@ -156,15 +195,27 @@ export function AdminRecalls() {
               onChange={(e) => pick(e.target.files?.[0])} />
           </div>
 
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" onClick={() => topicsInput.current?.click()}
+              disabled={upload.isPending}>
+              <FileText className="h-4 w-4" /> {topicsName || "Choose topics JSON"}
+            </Button>
+            <input ref={topicsInput} type="file" accept="application/json,.json" className="hidden"
+              aria-label="Topics JSON file" onChange={(e) => void pickTopics(e.target.files?.[0])} />
+            <span className="text-xs text-muted">
+              A list like {`[{"topic": "Croup", "subject_area": "Paediatrics", "frequency_mentioned": 2}]`}
+            </span>
+          </div>
+
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <Field label="Exam month" htmlFor="exam-month">
               <Input id="exam-month" type="month" className="sm:w-44" value={examMonth}
                 disabled={upload.isPending} onChange={(e) => setExamMonth(e.target.value)} />
             </Field>
-            <Button onClick={submit} loading={upload.isPending} disabled={!file}>
-              {!upload.isPending && <UploadCloud className="h-4 w-4" />} Upload &amp; extract topics
+            <Button onClick={submit} loading={upload.isPending} disabled={!file || topicsText === null}>
+              {!upload.isPending && <UploadCloud className="h-4 w-4" />} Upload
             </Button>
-            {upload.isPending && <span className="text-xs text-muted">Processing the PDF and extracting topics…</span>}
+            {upload.isPending && <span className="text-xs text-muted">Uploading…</span>}
           </div>
 
           {pickError && <Alert>{pickError}</Alert>}
@@ -172,8 +223,8 @@ export function AdminRecalls() {
           {upload.data && (
             <Alert tone="success">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4" /> Processed — {upload.data.topics_extracted} topic
-                {upload.data.topics_extracted === 1 ? "" : "s"} extracted. Review and approve below.
+                <CheckCircle2 className="h-4 w-4" /> Uploaded — {upload.data.topics_extracted} topic
+                {upload.data.topics_extracted === 1 ? "" : "s"} added. Review and approve below.
               </span>
             </Alert>
           )}
@@ -229,7 +280,7 @@ export function AdminRecalls() {
                     {expandedId === d.id && (
                       <tr className="border-b border-border/60 last:border-0">
                         <td colSpan={5} className="bg-surface-2/30 px-4 py-3">
-                          <p className="mb-2 text-xs font-medium text-muted">Extracted topics</p>
+                          <p className="mb-2 text-xs font-medium text-muted">Topics</p>
                           <RecallTopics docId={d.id} />
                         </td>
                       </tr>
